@@ -4,7 +4,7 @@
 - تعمل بشكل مستقل تماماً عن market_alerts.py
 - صفقة واحدة فقط في كل مرة + وقف متحرك حقيقي + إغلاق بعد 24 ساعة
 - تقارير النتائج بوحدة النقاط (Pips) ووحدة المخاطرة (R)
-- بدون أي مكتبات خارجية (Python Standard Library فقط)
+- تدعم وضع الاختبار الفوري عبر SEND_TEST=true أو --test
 """
 import calendar
 import json
@@ -20,20 +20,18 @@ TD_KEY = os.environ.get("TWELVE_DATA_API_KEY", "").strip()
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
+SEND_TEST = os.environ.get("SEND_TEST", "").lower() in ("1", "true", "yes") or ("--test" in sys.argv)
 
 ROOT = Path(__file__).resolve().parent
 STATE = ROOT / "state" / "gold_v2.json"
 
-# ==========================================
-# إعدادات الاستراتيجية الفائزة في المختبر
-# ==========================================
 SYMBOL = "XAU/USD"
-THRESHOLD = 0.55         # نسبة الحركة المطلوبة خلال ساعة (%)
-EMA_PERIOD = 200         # فلتر الاتجاه العام
-COOLDOWN_SEC = 120 * 60  # ساعتان بين كل إشارة
-MAX_GAP_SEC = 120 * 60   # تجاهل فجوات افتتاح الأسبوع (> ساعتين)
+THRESHOLD = 0.55
+EMA_PERIOD = 200
+COOLDOWN_SEC = 120 * 60
+MAX_GAP_SEC = 120 * 60
 TRADE_MAX_SEC = 24 * 3600
-PIP_SIZE = 0.10          # في الذهب: 0.10$ = 1 pip (أي 1$ = 10 pips)
+PIP_SIZE = 0.10
 RESULTS_CAP = 500
 UA = "gold-v2-bot/1.0"
 
@@ -52,7 +50,6 @@ def fetch_json(url, retries=3):
 
 
 def fetch_1h_candles():
-    """يجلب آخر 250 شمعة ساعة (1h) بتوقيت UTC لحساب EMA200 وفحص الإشارة والصفقة."""
     q = urllib.parse.urlencode({
         "symbol": SYMBOL,
         "interval": "1h",
@@ -76,15 +73,11 @@ def fetch_1h_candles():
             "close": float(v["close"]),
         })
     candles.sort(key=lambda x: x["ts"])
-
-    # استبعاد الشمعة الجارية (غير المغلقة بعد) لتجنب التحيز المستقبلي
     now_ts = time.time()
-    closed = [c for c in candles if (now_ts - c["ts"]) >= 3600]
-    return closed
+    return [c for c in candles if (now_ts - c["ts"]) >= 3600]
 
 
 def calc_ema(values, period):
-    """حساب EMA بنفس معادلة pandas (adjust=False)."""
     if not values:
         return []
     alpha = 2.0 / (period + 1)
@@ -122,7 +115,7 @@ def load_state():
     s.setdefault("open_trade", None)
     s.setdefault("last_alert_ts", 0)
     s.setdefault("last_processed_ts", 0)
-    s.setdefault("results", [])  # قائمة من: [ev, r_val, pips_val, close_ts]
+    s.setdefault("results", [])
     return s
 
 
@@ -191,7 +184,6 @@ def format_update(tr, ev, r_val, pips_val, results):
 
 
 def evaluate_open_trade(tr, candles):
-    """يفحص الشموع المغلقة الجديدة لتحديث حالة الصفقة المفتوحة."""
     buy = tr["side"] == "BUY"
     risk = abs(tr["entry"] - tr["sl"]) or 1.0
     update_ev = None
@@ -202,7 +194,6 @@ def evaluate_open_trade(tr, candles):
         tr["checked_ts"] = c["ts"]
         hi, lo, cl = c["high"], c["low"], c["close"]
 
-        # الوقف المتحرك الحقيقي
         if tr["tp2_hit"]:
             stop = tr["tp1"]
         elif tr["tp1_hit"]:
@@ -241,7 +232,6 @@ def evaluate_open_trade(tr, candles):
             if tp3_hit:
                 return ("WIN3", 3.0, to_pips(risk * 3.0), c["ts"])
 
-        # إغلاق بعد 24 ساعة بسعر الإغلاق الفعلي
         if (c["ts"] - tr["opened_ts"]) >= TRADE_MAX_SEC:
             diff = (cl - tr["entry"]) if buy else (tr["entry"] - cl)
             return ("TIME_CLOSE", diff / risk, to_pips(diff), c["ts"])
@@ -255,13 +245,34 @@ def main():
     if not TD_KEY:
         sys.exit("TWELVE_DATA_API_KEY غير موجود.")
 
-    state = load_state()
     candles = fetch_1h_candles()
     if len(candles) < EMA_PERIOD + 2:
         sys.exit("الشموع المجلوبة غير كافية لحساب EMA200.")
 
     closes = [c["close"] for c in candles]
     ema200 = calc_ema(closes, EMA_PERIOD)
+    last_c = candles[-1]
+    prev_c = candles[-2]
+    last_ema = ema200[-1]
+
+    # وضع الاختبار الفوري: يتحقق من Twelve Data وتيليغرام ويرسل رسالة اختبار فقط
+    if SEND_TEST:
+        trend_txt = "شراء (BUY) فقط 🟢" if last_c["close"] > last_ema else "بيع (SELL) فقط 🔴"
+        test_msg = "\n".join([
+            "🧪 <b>[اختبار استراتيجية الذهب V2]</b>",
+            "✅ الاتصال بـ Twelve Data وتيليغرام يعمل بنجاح!",
+            "➖➖➖➖➖➖➖",
+            f"💰 آخر إغلاق للذهب (1H): <b>{last_c['close']:.2f}</b>",
+            f"📊 قيمة EMA200 الحالية: <b>{last_ema:.2f}</b>",
+            f"🧭 الاتجاه المسموح حالياً: {trend_txt}",
+            "➖➖➖➖➖➖➖",
+            "ℹ️ هذه رسالة اختبار فقط، ولم يتم فتح أي صفقة.",
+        ])
+        send_telegram(test_msg)
+        print("تم إرسال رسالة الاختبار بنجاح.")
+        return
+
+    state = load_state()
 
     # 1) متابعة الصفقة المفتوحة إن وجدت
     tr = state["open_trade"]
@@ -276,11 +287,7 @@ def main():
                 send_telegram(format_update(tr, ev, r_val, pips_val, state["results"]))
                 state["open_trade"] = None
 
-    # 2) فحص إشارة جديدة على آخر شمعة ساعة مغلقة (فقط إذا لم توجد صفقة مفتوحة)
-    last_c = candles[-1]
-    prev_c = candles[-2]
-    last_ema = ema200[-1]
-
+    # 2) فحص إشارة جديدة على آخر شمعة ساعة مغلقة
     if state["open_trade"] is None and last_c["ts"] > state["last_processed_ts"]:
         state["last_processed_ts"] = last_c["ts"]
         gap = last_c["ts"] - prev_c["ts"]
