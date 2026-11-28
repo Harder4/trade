@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """
 استراتيجية الذهب المطوّرة (V2): MOMENTUM 1H + EMA200 + TP3
+- ترسل شارت شموع يابانية بتصميم TradingView الداكن مع الدخول و SL و TP1/TP2/TP3 و EMA200
 - تعمل بشكل مستقل تماماً عن market_alerts.py
-- صفقة واحدة فقط في كل مرة + وقف متحرك حقيقي + إغلاق بعد 24 ساعة
-- تقارير النتائج بوحدة النقاط (Pips) ووحدة المخاطرة (R)
-- تدعم وضع الاختبار الفوري عبر SEND_TEST=true أو --test
 """
 import calendar
+import io
 import json
 import os
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+import requests
 
 TD_KEY = os.environ.get("TWELVE_DATA_API_KEY", "").strip()
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -33,40 +35,28 @@ MAX_GAP_SEC = 120 * 60
 TRADE_MAX_SEC = 24 * 3600
 PIP_SIZE = 0.10
 RESULTS_CAP = 500
-UA = "gold-v2-bot/1.0"
-
-
-def fetch_json(url, retries=3):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "identity"})
-    for attempt in range(retries):
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read().decode("utf-8", errors="replace"))
-        except (urllib.error.HTTPError, urllib.error.URLError):
-            if attempt < retries - 1:
-                time.sleep(2 * (attempt + 1))
-                continue
-            raise
 
 
 def fetch_1h_candles():
-    q = urllib.parse.urlencode({
+    url = "https://api.twelvedata.com/time_series"
+    params = {
         "symbol": SYMBOL,
         "interval": "1h",
         "outputsize": 250,
         "timezone": "UTC",
         "apikey": TD_KEY,
-    })
-    data = fetch_json(f"https://api.twelvedata.com/time_series?{q}")
+    }
+    r = requests.get(url, params=params, timeout=30)
+    data = r.json()
     if not isinstance(data, dict) or "values" not in data:
-        msg = data.get("message", data) if isinstance(data, dict) else data
-        raise RuntimeError(f"Twelve Data error: {msg}")
+        raise RuntimeError(f"Twelve Data error: {data.get('message', data)}")
 
     candles = []
     for v in data["values"]:
         ts = calendar.timegm(time.strptime(v["datetime"], "%Y-%m-%d %H:%M:%S"))
         candles.append({
             "ts": ts,
+            "dt": v["datetime"][5:16],  # MM-DD HH:MM
             "open": float(v["open"]),
             "high": float(v["high"]),
             "low": float(v["low"]),
@@ -78,8 +68,6 @@ def fetch_1h_candles():
 
 
 def calc_ema(values, period):
-    if not values:
-        return []
     alpha = 2.0 / (period + 1)
     ema = [values[0]]
     for val in values[1:]:
@@ -91,20 +79,116 @@ def to_pips(price_diff):
     return price_diff / PIP_SIZE
 
 
-def send_telegram(text):
+def generate_tv_chart(candles, ema200, tr, is_test=False):
+    """يرسم شارت شموع يابانية بأسلوب TradingView الداكن مع الدخول و SL و TP1/TP2/TP3."""
+    window = 45
+    c_slice = candles[-window:]
+    e_slice = ema200[-window:]
+    n = len(c_slice)
+
+    bg_color = "#131722"
+    grid_color = "#2a2e39"
+    text_color = "#d1d4dc"
+    bull_color = "#26a69a"
+    bear_color = "#ef5350"
+    ema_color = "#f5b041"
+
+    fig, ax = plt.subplots(figsize=(11, 6), dpi=140)
+    fig.patch.set_facecolor(bg_color)
+    ax.set_facecolor(bg_color)
+
+    # رسم الشموع
+    for idx, c in enumerate(c_slice):
+        color = bull_color if c["close"] >= c["open"] else bear_color
+        ax.plot([idx, idx], [c["low"], c["high"]], color=color, linewidth=1.1, zorder=2)
+        body_bottom = min(c["open"], c["close"])
+        body_height = max(abs(c["close"] - c["open"]), 0.05)
+        ax.add_patch(Rectangle((idx - 0.32, body_bottom), 0.64, body_height, facecolor=color, edgecolor=color, zorder=3))
+
+    # رسم خط EMA 200
+    ax.plot(range(n), e_slice, color=ema_color, linewidth=1.8, label="EMA 200", zorder=4)
+
+    # مساحة مستقبلية على اليمين لإظهار مناطق الصفقة (مثل أداة TradingView)
+    entry_x = n - 1
+    end_x = n + 9
+
+    entry = tr["entry"]
+    sl = tr["sl"]
+    tp1, tp2, tp3 = tr["tp1"], tr["tp2"], tr["tp3"]
+
+    # تظليل منطقة وقف الخسارة (أحمر) ومنطقة الأهداف (أخضر)
+    ax.add_patch(Rectangle((entry_x, min(entry, sl)), end_x - entry_x, abs(entry - sl),
+                           facecolor=bear_color, alpha=0.18, zorder=1))
+    ax.add_patch(Rectangle((entry_x, min(entry, tp3)), end_x - entry_x, abs(tp3 - entry),
+                           facecolor=bull_color, alpha=0.16, zorder=1))
+
+    # خطوط المستويات والتسميات
+    levels = [
+        (tp3, f"TP3  {tp3:.2f}", "#00e676", "--", 1.5),
+        (tp2, f"TP2  {tp2:.2f}", "#26a69a", ":", 1.3),
+        (tp1, f"TP1  {tp1:.2f}", "#26a69a", ":", 1.3),
+        (entry, f"ENTRY {entry:.2f}", "#2962ff", "-", 1.8),
+        (sl, f"SL   {sl:.2f}", "#ff5252", "--", 1.6),
+    ]
+    for price, label, col, ls, lw in levels:
+        ax.plot([entry_x - 2, end_x], [price, price], color=col, linestyle=ls, linewidth=lw, zorder=5)
+        ax.text(end_x + 0.3, price, label, color="white", fontsize=8.5, fontweight="bold",
+                va="center", ha="left",
+                bbox=dict(boxstyle="round,pad=0.25", facecolor=col, edgecolor="none", alpha=0.9), zorder=6)
+
+    # ضبط المحاور
+    all_prices = [c["high"] for c in c_slice] + [c["low"] for c in c_slice] + [sl, tp3]
+    y_min, y_max = min(all_prices), max(all_prices)
+    pad = (y_max - y_min) * 0.08
+    ax.set_ylim(y_min - pad, y_max + pad)
+    ax.set_xlim(-1, end_x + 6.5)
+
+    # محاور الوقت والسعر
+    tick_idx = list(range(0, n, 8))
+    ax.set_xticks(tick_idx)
+    ax.set_xticklabels([c_slice[i]["dt"] for i in tick_idx], color=text_color, fontsize=8)
+    ax.yaxis.tick_right()
+    ax.tick_params(axis="y", colors=text_color, labelsize=8.5)
+    ax.grid(True, color=grid_color, linestyle="-", linewidth=0.5, alpha=0.7)
+
+    for spine in ax.spines.values():
+        spine.set_color(grid_color)
+
+    tag = " [TEST PREVIEW]" if is_test else ""
+    side_str = "LONG (BUY)" if tr["side"] == "BUY" else "SHORT (SELL)"
+    ax.set_title(f"XAU/USD • 1H • GOLD V2 STRATEGY ({side_str}){tag}",
+                 color="white", fontsize=12, fontweight="bold", loc="left", pad=12)
+    ax.legend(loc="upper left", facecolor=bg_color, edgecolor=grid_color, labelcolor="white", fontsize=9)
+
+    buf = io.BytesIO()
+    plt.tight_layout()
+    plt.savefig(buf, format="png", facecolor=bg_color)
+    plt.close(fig)
+    buf.seek(0)
+    return buf
+
+
+def send_telegram_text(text):
     if DRY_RUN or not TG_TOKEN or not TG_CHAT:
-        print("---- [DRY_RUN أو بيانات تيليغرام غير موجودة] ----")
-        print(text)
+        print("---- [DRY_RUN TEXT] ----\n" + text)
         return
-    body = urllib.parse.urlencode({
-        "chat_id": TG_CHAT,
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": "true",
-    }).encode()
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", data=body)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        r.read()
+    requests.post(
+        f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+        data={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML", "disable_web_page_preview": "true"},
+        timeout=30,
+    ).raise_for_status()
+
+
+def send_telegram_photo(img_buf, caption):
+    if DRY_RUN or not TG_TOKEN or not TG_CHAT:
+        print("---- [DRY_RUN PHOTO] ----\n" + caption)
+        return
+    requests.post(
+        f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
+        data={"chat_id": TG_CHAT, "caption": caption, "parse_mode": "HTML"},
+        files={"photo": ("gold_v2_chart.png", img_buf, "image/png")},
+        timeout=30,
+    ).raise_for_status()
 
 
 def load_state():
@@ -142,14 +226,15 @@ def stats_summary(results):
     )
 
 
-def format_entry(tr, change, ema200_val):
+def format_entry(tr, change, ema200_val, is_test=False):
     is_buy = tr["side"] == "BUY"
     signal = "🟢 شراء (BUY) 🔼" if is_buy else "🔴 بيع (SELL) 🔽"
     risk_pips = to_pips(abs(tr["entry"] - tr["sl"]))
+    header = "🧪 <b>[اختبار الهوية البصرية — الذهب V2]</b>" if is_test else "🥇 <b>[استراتيجية الذهب V2 — Momentum + EMA200]</b>"
     return "\n".join([
-        "🥇 <b>[استراتيجية الذهب V2 — Momentum + EMA200]</b>",
+        header,
         f"نوع الإشارة: {signal} ({change:+.2f}%)",
-        f"📊 فلتر الاتجاه: السعر {'فوق' if is_buy else 'تحت'} EMA200 ({ema200_val:.2f})",
+        f"📊 الاتجاه: السعر {'فوق' if is_buy else 'تحت'} EMA200 ({ema200_val:.2f})",
         "➖➖➖➖➖➖➖",
         f"📍 الدخول: <b>{tr['entry']:.2f}</b>",
         f"🎯 TP1 (نقل للـ BE): {tr['tp1']:.2f} (+{risk_pips:.1f} pips)",
@@ -157,7 +242,7 @@ def format_entry(tr, change, ema200_val):
         f"🎯 TP3 (الهدف النهائي): {tr['tp3']:.2f} (+{risk_pips*3:.1f} pips)",
         f"🛑 وقف الخسارة: {tr['sl']:.2f} (-{risk_pips:.1f} pips)",
         "➖➖➖➖➖➖➖",
-        "⚙️ إدارة الصفقة: صفقة واحدة فقط | إغلاق تلقائي بعد 24 ساعة",
+        "ℹ️ رسالة اختبار فقط (لم تُفتح صفقة)" if is_test else "⚙️ صفقة واحدة فقط | إغلاق تلقائي بعد 24 ساعة",
     ])
 
 
@@ -255,39 +340,39 @@ def main():
     prev_c = candles[-2]
     last_ema = ema200[-1]
 
-    # وضع الاختبار الفوري: يتحقق من Twelve Data وتيليغرام ويرسل رسالة اختبار فقط
+    # وضع الاختبار الفوري: يرسل شارت تجريبي بآخر سعر حقيقي
     if SEND_TEST:
-        trend_txt = "شراء (BUY) فقط 🟢" if last_c["close"] > last_ema else "بيع (SELL) فقط 🔴"
-        test_msg = "\n".join([
-            "🧪 <b>[اختبار استراتيجية الذهب V2]</b>",
-            "✅ الاتصال بـ Twelve Data وتيليغرام يعمل بنجاح!",
-            "➖➖➖➖➖➖➖",
-            f"💰 آخر إغلاق للذهب (1H): <b>{last_c['close']:.2f}</b>",
-            f"📊 قيمة EMA200 الحالية: <b>{last_ema:.2f}</b>",
-            f"🧭 الاتجاه المسموح حالياً: {trend_txt}",
-            "➖➖➖➖➖➖➖",
-            "ℹ️ هذه رسالة اختبار فقط، ولم يتم فتح أي صفقة.",
-        ])
-        send_telegram(test_msg)
-        print("تم إرسال رسالة الاختبار بنجاح.")
+        is_buy = last_c["close"] > last_ema
+        entry = last_c["close"]
+        risk = round(entry * 0.003, 2)  # مسافة تجريبية للمعاينة فقط
+        demo_tr = {
+            "side": "BUY" if is_buy else "SELL",
+            "entry": entry,
+            "sl": entry - risk if is_buy else entry + risk,
+            "tp1": entry + risk if is_buy else entry - risk,
+            "tp2": entry + risk * 2.0 if is_buy else entry - risk * 2.0,
+            "tp3": entry + risk * 3.0 if is_buy else entry - risk * 3.0,
+        }
+        img = generate_tv_chart(candles, ema200, demo_tr, is_test=True)
+        caption = format_entry(demo_tr, 0.60 if is_buy else -0.60, last_ema, is_test=True)
+        send_telegram_photo(img, caption)
+        print("تم إرسال الشارت التجريبي بنجاح.")
         return
 
     state = load_state()
 
-    # 1) متابعة الصفقة المفتوحة إن وجدت
     tr = state["open_trade"]
     if tr is not None:
         res = evaluate_open_trade(tr, candles)
         if res is not None:
             ev, r_val, pips_val, ev_ts = res
             if ev in ("TP1_HIT", "TP2_HIT"):
-                send_telegram(format_update(tr, ev, 0.0, 0.0, state["results"]))
+                send_telegram_text(format_update(tr, ev, 0.0, 0.0, state["results"]))
             else:
                 state["results"].append([ev, round(r_val, 3), round(pips_val, 1), ev_ts])
-                send_telegram(format_update(tr, ev, r_val, pips_val, state["results"]))
+                send_telegram_text(format_update(tr, ev, r_val, pips_val, state["results"]))
                 state["open_trade"] = None
 
-    # 2) فحص إشارة جديدة على آخر شمعة ساعة مغلقة
     if state["open_trade"] is None and last_c["ts"] > state["last_processed_ts"]:
         state["last_processed_ts"] = last_c["ts"]
         gap = last_c["ts"] - prev_c["ts"]
@@ -315,12 +400,14 @@ def main():
                         "tp1_hit": False,
                         "tp2_hit": False,
                     }
-                    send_telegram(format_entry(new_tr, change, last_ema))
+                    img = generate_tv_chart(candles, ema200, new_tr, is_test=False)
+                    caption = format_entry(new_tr, change, last_ema, is_test=False)
+                    send_telegram_photo(img, caption)
                     state["open_trade"] = new_tr
                     state["last_alert_ts"] = last_c["ts"]
 
     save_state(state)
-    print(f"تم الفحص بنجاح. صفقة مفتوحة: {'نعم' if state['open_trade'] else 'لا'} | إجمالي النتائج: {len(state['results'])}")
+    print(f"تم الفحص بنجاح. صفقة مفتوحة: {'نعم' if state['open_trade'] else 'لا'} | النتائج: {len(state['results'])}")
 
 
 if __name__ == "__main__":
