@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       send_test:
-        description: 'إرسال رسالة اختبار إلى تيليغرام الآن'
+        description: 'إرسال شارت تجريبي إلى تيليغرام الآن'
         type: boolean
         default: true
 
@@ -24,6 +24,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Install chart dependencies
+        run: pip install -q matplotlib requests
 
       - name: Run Gold V2 Strategy
         env:
