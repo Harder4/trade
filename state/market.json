@@ -4,7 +4,7 @@
    "sym": "XAU/USD",
    "name": "الذهب",
    "opened": 1796048137.9018204,
-   "checked": 1796048137.9018204,
+   "checked": 1796048700,
    "tp1_hit": false,
    "side": "SELL",
    "entry": 3613.7612,
@@ -434,6 +434,10 @@
    [
     1796048137.9018204,
     1.08937
+   ],
+   [
+    1796049043.3091607,
+    1.08866
    ]
   ],
   "GBP/USD": [
@@ -856,6 +860,10 @@
    [
     1796048137.9018204,
     1.30339
+   ],
+   [
+    1796049043.3091607,
+    1.30261
    ]
   ],
   "USD/JPY": [
@@ -1278,6 +1286,10 @@
    [
     1796048137.9018204,
     159.53027
+   ],
+   [
+    1796049043.3091607,
+    159.58776
    ]
   ],
   "XAU/USD": [
@@ -1700,6 +1712,10 @@
    [
     1796048137.9018204,
     3613.7612
+   ],
+   [
+    1796049043.3091607,
+    3614.93692
    ]
   ]
  },
@@ -1760,7 +1776,8 @@
   "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261127~2e53af695e.en.html",
   "https://www.ecb.europa.eu//press/govcdec/otherdec/2026/html/ecb.gc261127~13ecadc0f2.en.html",
   "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261128~10e11f78f1.en.html",
-  "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261130~cc79fb101a.en.html"
+  "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261130~cc79fb101a.en.html",
+  "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261130~d2ee564cfe.en.html"
  ],
  "results": [
   [
