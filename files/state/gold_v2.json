@@ -1,17 +1,13 @@
 {
-  "open_trade": {
-    "side": "SELL",
-    "opened_ts": 1796360400,
-    "checked_ts": 1796360400,
-    "entry": 3647.70634,
-    "sl": 3661.1594750000004,
-    "tp1": 3634.253205,
-    "tp2": 3620.8000700000002,
-    "tp3": 3607.3469350000005,
-    "tp1_hit": false,
-    "tp2_hit": false
-  },
+  "open_trade": null,
   "last_alert_ts": 1796360400,
-  "last_processed_ts": 1796360400,
-  "results": []
+  "last_processed_ts": 1796392800,
+  "results": [
+    [
+      "BE",
+      0.0,
+      0.0,
+      1796371200
+    ]
+  ]
 }
