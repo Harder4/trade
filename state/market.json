@@ -429,6 +429,10 @@
    [
     1796841946.7075272,
     1.08685
+   ],
+   [
+    1796842842.847052,
+    1.0871
    ]
   ],
   "GBP/USD": [
@@ -859,6 +863,10 @@
    [
     1796841946.7075272,
     1.30348
+   ],
+   [
+    1796842842.847052,
+    1.30416
    ]
   ],
   "USD/JPY": [
@@ -1289,6 +1297,10 @@
    [
     1796841946.7075272,
     161.30921
+   ],
+   [
+    1796842842.847052,
+    161.26965
    ]
   ],
   "XAU/USD": [
@@ -1719,6 +1731,10 @@
    [
     1796841946.7075272,
     3777.86173
+   ],
+   [
+    1796842842.847052,
+    3785.58449
    ]
   ]
  },
@@ -1790,7 +1806,8 @@
   "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261204~b7cc128979.en.html",
   "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261204_1~02a5cfc894.en.pdf",
   "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261208~e1478da05e.en.html",
-  "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261209~e64049f200.en.html"
+  "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261209~e64049f200.en.html",
+  "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209b.htm"
  ],
  "results": [
   [
