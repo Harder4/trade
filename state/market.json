@@ -4,7 +4,7 @@
    "sym": "USD/JPY",
    "name": "الدولار/الين",
    "opened": 1797512451.7238286,
-   "checked": 1797512451.7238286,
+   "checked": 1797513000,
    "tp1_hit": false,
    "side": "SELL",
    "entry": 161.12046,
@@ -442,6 +442,10 @@
    [
     1797512451.7238286,
     1.07181
+   ],
+   [
+    1797513335.971397,
+    1.07113
    ]
   ],
   "GBP/USD": [
@@ -872,6 +876,10 @@
    [
     1797512451.7238286,
     1.27658
+   ],
+   [
+    1797513335.971397,
+    1.27755
    ]
   ],
   "USD/JPY": [
@@ -1302,6 +1310,10 @@
    [
     1797512451.7238286,
     161.12046
+   ],
+   [
+    1797513335.971397,
+    161.22057
    ]
   ],
   "XAU/USD": [
@@ -1732,6 +1744,10 @@
    [
     1797512451.7238286,
     3689.35621
+   ],
+   [
+    1797513335.971397,
+    3688.40366
    ]
   ]
  },
@@ -1809,7 +1825,8 @@
   "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
   "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261209~58445ec832.en.html",
   "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261214_1~0cab69b29f.en.html",
-  "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261214~b573aaf2f2.en.html"
+  "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261214~b573aaf2f2.en.html",
+  "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.mp261217~97b834c192.en.html"
  ],
  "results": [
   [
